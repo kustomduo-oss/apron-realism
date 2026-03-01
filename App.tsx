@@ -15,9 +15,15 @@ const App: React.FC = () => {
   const [results, setResults] = useState<GenerationResult[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  
+
   // State to track API connection status
-  const [isApiKeyConnected, setIsApiKeyConnected] = useState<boolean>(!!process.env.API_KEY);
+  const [isApiKeyConnected, setIsApiKeyConnected] = useState<boolean>(
+    !!(process.env.API_KEY || localStorage.getItem('gemini_api_key'))
+  );
+
+  // API Key Modal state
+  const [showApiKeyModal, setShowApiKeyModal] = useState(false);
+  const [apiKeyInput, setApiKeyInput] = useState('');
 
   // Check for API key connection on mount
   useEffect(() => {
@@ -48,15 +54,30 @@ const App: React.FC = () => {
     const aistudio = (window as any).aistudio;
     if (aistudio?.openSelectKey) {
       await aistudio.openSelectKey();
-      // Assume success after dialog interaction to avoid race conditions
       setIsApiKeyConnected(true);
-      // Clear permission errors if any
       if (error === "PERMISSION_DENIED") {
         setError(null);
       }
     } else {
-      alert("API Key selection is not supported in this environment.");
+      // Show manual API key input modal
+      setApiKeyInput(localStorage.getItem('gemini_api_key') || '');
+      setShowApiKeyModal(true);
     }
+  };
+
+  const handleSaveApiKey = () => {
+    const trimmed = apiKeyInput.trim();
+    if (trimmed) {
+      localStorage.setItem('gemini_api_key', trimmed);
+      setIsApiKeyConnected(true);
+      if (error === "PERMISSION_DENIED") {
+        setError(null);
+      }
+    } else {
+      localStorage.removeItem('gemini_api_key');
+      setIsApiKeyConnected(false);
+    }
+    setShowApiKeyModal(false);
   };
 
   const handleConvert = async () => {
@@ -91,6 +112,43 @@ const App: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-slate-900 pb-20 font-sans text-slate-100">
+      {/* API Key Modal */}
+      {showApiKeyModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm">
+          <div className="bg-slate-800 border border-slate-700 rounded-2xl p-6 w-full max-w-md mx-4 shadow-2xl">
+            <h2 className="text-lg font-bold text-white mb-1">API Key 입력</h2>
+            <p className="text-xs text-slate-400 mb-4">
+              Google Gemini API Key를 입력하세요.{' '}
+              <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" className="text-brand-400 hover:underline">
+                API Key 발급 →
+              </a>
+            </p>
+            <input
+              type="password"
+              value={apiKeyInput}
+              onChange={(e: React.ChangeEvent<HTMLInputElement>) => setApiKeyInput(e.target.value)}
+              onKeyDown={(e: React.KeyboardEvent<HTMLInputElement>) => e.key === 'Enter' && handleSaveApiKey()}
+              placeholder="AIza..."
+              className="w-full bg-slate-900 border border-slate-600 focus:border-brand-500 rounded-lg px-4 py-2.5 text-sm text-white placeholder-slate-500 outline-none transition-colors mb-4"
+              autoFocus
+            />
+            <div className="flex gap-3 justify-end">
+              <button
+                onClick={() => setShowApiKeyModal(false)}
+                className="px-4 py-2 text-sm text-slate-400 hover:text-white bg-slate-700 hover:bg-slate-600 rounded-lg transition-colors"
+              >
+                취소
+              </button>
+              <button
+                onClick={handleSaveApiKey}
+                className="px-4 py-2 text-sm font-bold text-white bg-brand-600 hover:bg-brand-500 rounded-lg transition-colors"
+              >
+                저장
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       {/* Header */}
       <header className="bg-slate-900/80 backdrop-blur-md border-b border-slate-700 sticky top-0 z-50 transition-all">
         <div className="max-w-7xl mx-auto px-6 h-16 flex items-center justify-between">

@@ -21,64 +21,67 @@ export const generateApronImages = async (
   settings: ApronSettings
 ): Promise<GenerationResult[]> => {
   try {
-    const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
+    const apiKey = process.env.API_KEY || localStorage.getItem('gemini_api_key') || '';
+    const ai = new GoogleGenAI({
+      apiKey,
+      httpOptions: {
+        baseUrl: 'https://api.apiyi.com',
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+        },
+      },
+    });
     
-    // Select model based on resolution requirements
-    let model = 'gemini-2.5-flash-image';
-    let imageConfig: any = undefined;
-
-    if (settings.resolution === '2K' || settings.resolution === '4K') {
-        model = 'gemini-3-pro-image-preview';
-        imageConfig = {
-            imageSize: settings.resolution
-        };
-    } else {
-        // For 1K we use flash-image
-        model = 'gemini-2.5-flash-image';
-    }
+    // Use Pro model for 2K/4K, Flash for 1K (faster)
+    const model = (settings.resolution === '2K' || settings.resolution === '4K')
+        ? 'gemini-3-pro-image-preview'
+        : 'gemini-2.5-flash-image';
 
     const imageBase64 = await fileToGenerativePart(targetFile);
-    // Ensure mimeType is valid. If file.type is empty, default to png
     const mimeType = targetFile.type || 'image/png';
-    
-    // Use the user-defined prompt directly, wrapping it with context if needed
-    const prompt = `
-      Product Photography Task: Convert this 3D render into a photorealistic product image.
-      
-      Instructions:
-      ${settings.prompt}
-    `;
 
-    // Common config with safety settings to prevent false positives
+    const prompt = `You are a professional product photographer. Convert this 3D rendered apron image into a photorealistic product photograph.
+
+CRITICAL: Preserve the exact design — every color, pattern, logo, text, pocket placement, and strap configuration must remain identical to the input image.
+
+Photography requirements:
+${settings.prompt}
+
+Output: A single photorealistic product image only. No text overlays, no background objects, no watermarks.`;
+
     const commonConfig = {
+        responseModalities: ['IMAGE'],
+        imageConfig: { imageSize: settings.resolution },
         safetySettings: [
             { category: HarmCategory.HARM_CATEGORY_HARASSMENT, threshold: HarmBlockThreshold.BLOCK_ONLY_HIGH },
             { category: HarmCategory.HARM_CATEGORY_HATE_SPEECH, threshold: HarmBlockThreshold.BLOCK_ONLY_HIGH },
             { category: HarmCategory.HARM_CATEGORY_SEXUALLY_EXPLICIT, threshold: HarmBlockThreshold.BLOCK_ONLY_HIGH },
             { category: HarmCategory.HARM_CATEGORY_DANGEROUS_CONTENT, threshold: HarmBlockThreshold.BLOCK_ONLY_HIGH },
         ],
-        ...(imageConfig ? { imageConfig } : {})
     };
 
     // Create an array of promises based on numberOfImages
     const generatePromises = Array(settings.numberOfImages).fill(null).map(async (_, index) => {
         try {
             const requestParams: any = {
-              model: model,
-              contents: {
-                parts: [
-                  {
-                    inlineData: {
-                      mimeType: mimeType,
-                      data: imageBase64
+              model,
+              contents: [
+                {
+                  role: 'user',
+                  parts: [
+                    {
+                      inlineData: {
+                        mimeType: mimeType,
+                        data: imageBase64
+                      }
+                    },
+                    {
+                      text: prompt
                     }
-                  },
-                  {
-                    text: prompt
-                  }
-                ]
-              },
-              config: commonConfig
+                  ]
+                }
+              ],
+              config: commonConfig,
             };
 
             const response = await ai.models.generateContent(requestParams);
