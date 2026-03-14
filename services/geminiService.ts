@@ -1,6 +1,6 @@
 import { ApronSettings, GenerationResult } from '../types';
 
-const BASE_URL = '/api-proxy';
+const BASE_URL = 'https://api.apiyi.com';
 
 // Helper to convert File to Base64
 const fileToBase64 = async (file: File): Promise<string> => {
@@ -23,7 +23,7 @@ const generateSingle = async (
   prompt: string,
   resolution: string
 ): Promise<GenerationResult | null> => {
-  const url = `${BASE_URL}/v1beta/models/${model}:generateContent`;
+  const url = `${BASE_URL}/v1beta/models/${model}:generateContent?key=${apiKey}`;
 
   const body = {
     contents: [
@@ -46,6 +46,7 @@ const generateSingle = async (
     headers: {
       'Content-Type': 'application/json',
       'Authorization': `Bearer ${apiKey}`,
+      'x-goog-api-key': apiKey,
     },
     body: JSON.stringify(body),
   });
