@@ -62,53 +62,6 @@ Use directional terms. This description will be used to ensure the design is per
   }
 };
 
-// Step 2: Score a generated image's photorealism (1–10). Fails silently.
-const scoreRealism = async (
-  apiKey: string,
-  imageBase64: string
-): Promise<number> => {
-  const url = `${BASE_URL}/v1beta/models/gemini-2.0-flash:generateContent?key=${apiKey}`;
-
-  const body = {
-    contents: [{
-      role: 'user',
-      parts: [
-        { inlineData: { mimeType: 'image/png', data: imageBase64 } },
-        { text: `Look at this image carefully. Does it look like a real photograph of a physical apron, or does it still look like a 3D render / CGI?
-
-Rate its photorealism on a scale from 1 to 10:
-10 = completely indistinguishable from a real studio photograph
-5  = somewhat realistic but some CGI qualities remain
-1  = obviously a 3D render
-
-Consider: fabric texture realism, natural wrinkles/drape, lighting naturalness, absence of CGI artifacts.
-
-Reply with ONLY a single integer (1–10). No other text.` }
-      ]
-    }],
-    generationConfig: { temperature: 0 },
-  };
-
-  try {
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${apiKey}`,
-        'x-goog-api-key': apiKey,
-      },
-      body: JSON.stringify(body),
-    });
-    if (!res.ok) return 5;
-    const data = await res.json();
-    const text = (data?.candidates?.[0]?.content?.parts?.[0]?.text || '5').trim();
-    const score = parseInt(text, 10);
-    return isNaN(score) ? 5 : Math.min(10, Math.max(1, score));
-  } catch {
-    return 5;
-  }
-};
-
 // Slightly different phrasing per attempt to get more variety across multiple images
 const PROMPT_VARIATIONS = [
   'natural wrinkles and creases throughout, fabric draping realistically under its own weight',
@@ -208,9 +161,8 @@ export const generateApronImages = async (
     ? `EXTRACTED DESIGN DETAILS (from input image analysis — preserve ALL of these exactly):\n${designDescription}\n\n`
     : '';
 
-  // Step 2: Generate candidates (2× the requested count for selection)
-  const candidateCount = settings.numberOfImages * 2;
-  onProgress?.(`후보 이미지 생성 중... (0 / ${candidateCount})`);
+  // Step 2: Generate images
+  onProgress?.(`이미지 생성 중... (0 / ${settings.numberOfImages})`);
   let generated = 0;
 
   const buildPrompt = (i: number) => {
@@ -247,11 +199,11 @@ ${settings.prompt}
 OUTPUT: Single photorealistic product photograph only. No text, no watermarks.`;
   };
 
-  const genPromises = Array(candidateCount).fill(null).map((_, i) =>
+  const genPromises = Array(settings.numberOfImages).fill(null).map((_, i) =>
     generateSingle(apiKey, model, imageBase64, mimeType, buildPrompt(i), settings.resolution)
       .then(result => {
         generated++;
-        onProgress?.(`후보 이미지 생성 중... (${generated} / ${candidateCount})`);
+        onProgress?.(`이미지 생성 중... (${generated} / ${settings.numberOfImages})`);
         return { status: 'fulfilled' as const, value: result };
       })
       .catch(err => {
@@ -261,34 +213,20 @@ OUTPUT: Single photorealistic product photograph only. No text, no watermarks.`;
   );
 
   const genResults = await Promise.all(genPromises);
-  const candidates: GenerationResult[] = [];
+  const generatedResults: GenerationResult[] = [];
   let firstError: any = null;
 
   for (const r of genResults) {
-    if (r.status === 'fulfilled' && r.value) candidates.push(r.value);
+    if (r.status === 'fulfilled' && r.value) generatedResults.push(r.value);
     else if (r.status === 'rejected' && !firstError) firstError = r.reason;
   }
 
-  if (candidates.length === 0) {
-    if (firstError) {
-      if (firstError.message === 'PERMISSION_DENIED') throw new Error('PERMISSION_DENIED');
-      throw firstError;
-    }
-    return [];
+  if (generatedResults.length > 0) return generatedResults;
+
+  if (firstError) {
+    if (firstError.message === 'PERMISSION_DENIED') throw new Error('PERMISSION_DENIED');
+    throw firstError;
   }
 
-  // Step 3: Score each candidate's photorealism, pick the best N
-  onProgress?.(`실사 품질 평가 중... (${candidates.length}개 후보)`);
-
-  const extractBase64 = (dataUrl: string) => dataUrl.split(',')[1] ?? '';
-
-  const scored = await Promise.all(
-    candidates.map(async c => ({
-      result: c,
-      score: await scoreRealism(apiKey, extractBase64(c.imageUrl)),
-    }))
-  );
-
-  scored.sort((a, b) => b.score - a.score);
-  return scored.slice(0, settings.numberOfImages).map(s => s.result);
+  return [];
 };
