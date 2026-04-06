@@ -1,5 +1,5 @@
 export interface ApronSettings {
-  prompt: string; // Unified prompt field
+  prompt: string;
   resolution: '1K' | '2K' | '4K';
   numberOfImages: number;
 }

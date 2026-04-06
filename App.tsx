@@ -14,6 +14,7 @@ const App: React.FC = () => {
   const [settings, setSettings] = useState<ApronSettings>(DEFAULT_SETTINGS);
   const [results, setResults] = useState<GenerationResult[]>([]);
   const [isLoading, setIsLoading] = useState(false);
+  const [progressMessage, setProgressMessage] = useState<string>('');
   const [error, setError] = useState<string | null>(null);
 
   // State to track API connection status
@@ -88,7 +89,7 @@ const App: React.FC = () => {
 
     try {
       // Pass only target file and settings
-      const generatedResults = await generateApronImages(targetFile, settings);
+      const generatedResults = await generateApronImages(targetFile, settings, setProgressMessage);
       
       if (generatedResults.length === 0) {
         setError("이미지 생성에 실패했습니다. (No results returned)");
@@ -107,6 +108,7 @@ const App: React.FC = () => {
       }
     } finally {
       setIsLoading(false);
+      setProgressMessage('');
     }
   };
 
@@ -264,7 +266,7 @@ const App: React.FC = () => {
               {isLoading && (
                 <div className="flex items-center gap-2 text-sm text-brand-400 animate-pulse bg-brand-400/10 px-3 py-1 rounded-full">
                   <span className="w-2 h-2 bg-brand-400 rounded-full animate-ping"></span>
-                  AI is analyzing structure & material...
+                  {progressMessage || 'Processing...'}
                 </div>
               )}
             </div>
@@ -317,7 +319,7 @@ const App: React.FC = () => {
                 </div>
               )}
               
-              <ResultGrid results={results} />
+              <ResultGrid results={results} originalImageUrl={targetPreviewUrl} />
             </div>
           </div>
 
